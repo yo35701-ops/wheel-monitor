@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#090917">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wheel Monitor">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.svg">
+<title>Wheel Profile Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --green:  #00e676;
+  --blue:   #29b6f6;
+  --orange: #ffab40;
+  --red:    #ff5252;
+  --yellow: #ffd740;
+  --purple: #ce93d8;
+  --bg:     #090917;
+  --panel:  #0e0e26;
+  --text:   #b0b0d0;
+  --border: #1c1c42;
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Courier New', monospace;
+  min-height: 100vh;
+  padding-top: var(--safe-top);
+  overflow-x: hidden;
+}
+
+/* ── Header ── */
+header {
+  background: var(--panel);
+  border-bottom: 2px solid var(--blue);
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+header h1 { font-size: 13px; color: var(--blue); letter-spacing: 1px; }
+.status-badge {
+  font-size: 11px; font-weight: bold;
+  padding: 4px 10px; border-radius: 4px;
+  background: #0d2d0d; color: var(--green);
+  border: 1px solid var(--green);
+  transition: all 0.3s;
+}
+.status-badge.warn { background:#2d1a00; color:var(--yellow); border-color:var(--yellow); }
+.status-badge.crit {
+  background:#2d0000; color:var(--red); border-color:var(--red);
+  animation: blink 0.8s infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+/* ── Nav tabs ── */
+.nav-tabs {
+  display: flex;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav-tabs::-webkit-scrollbar { display: none; }
+.tab-btn {
+  flex: 1; min-width: 80px;
+  padding: 10px 8px;
+  background: none; border: none;
+  color: #444470; font-size: 10px;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 1px; cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s; white-space: nowrap;
+}
+.tab-btn.active { color: var(--blue); border-bottom-color: var(--blue); }
+
+/* ── Pages ── */
+.page { display: none; padding: 12px; }
+.page.active { display: block; }
+
+/* ── Section ── */
+.section { margin-bottom: 14px; }
+.section-title {
+  font-size: 10px; letter-spacing: 2px; color: #444470;
+  text-transform: uppercase; margin-bottom: 8px;
+  padding-bottom: 4px; border-bottom: 1px solid var(--border);
+}
+
+/* ── Sensor cards ── */
+.sensor-row { display: flex; gap: 10px; margin-bottom: 12px; }
+.sensor-card {
+  flex: 1; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px; text-align: center;
+}
+.sensor-card .s-label { font-size: 9px; color: #444470; margin-bottom: 4px; }
+.sensor-card .s-val   { font-size: 26px; font-weight: bold; color: var(--blue); transition: color 0.3s; }
+.sensor-card .s-unit  { font-size: 9px; color: #444470; }
+
+/* ── Measurements Table ── */
+.meas-table {
+  width: 100%; border-collapse: collapse;
+  background: var(--panel); border-radius: 8px;
+  overflow: hidden; border: 1px solid var(--border);
+  direction: ltr;
+}
+.meas-table th {
+  padding: 7px 8px; font-size: 9px; letter-spacing: 1px;
+  color: #444470; text-align: center;
+  background: #07071a; border-bottom: 1px solid var(--border);
+}
+.meas-table td {
+  padding: 10px 8px; font-size: 14px; font-weight: bold;
+  text-align: center; border-bottom: 1px solid #0a0a20;
+}
+.meas-table tr:last-child td { border-bottom: none; }
+.meas-table .label-col {
+  font-size: 10px; font-weight: normal;
+  color: var(--text); text-align: left; padding-left: 10px;
+}
+.col-green { color: var(--green); }
+.col-blue  { color: var(--blue);  }
+.col-orange{ color: var(--orange);}
+.col-warn  { color: var(--red);   }
+.diff-pos  { color: var(--green); font-size: 10px; }
+.diff-neg  { color: var(--red);   font-size: 10px; }
+
+/* ── Charts ── */
+.chart-wrap {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px;
+}
+canvas { width: 100% !important; }
+
+/* ── Wear bars ── */
+.wear-bar-wrap { margin-bottom: 12px; }
+.wear-bar-label {
+  display: flex; justify-content: space-between;
+  font-size: 10px; margin-bottom: 5px; color: var(--text);
+}
+.wear-bar-track {
+  width: 100%; height: 12px;
+  background: #1a1a3a; border-radius: 6px; overflow: hidden;
+}
+.wear-bar-fill {
+  height: 100%; border-radius: 6px;
+  transition: width 0.4s ease, background 0.4s ease;
+}
+
+/* ── Zone bars ── */
+.zone-row {
+  display: flex; gap: 8px; margin-bottom: 8px;
+}
+.zone-card {
+  flex: 1; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px; text-align: center;
+}
+.zone-lbl { font-size: 9px; color: #444470; margin-bottom: 4px; }
+.zone-val  { font-size: 16px; font-weight: bold; }
+.zone-bar-track {
+  width: 100%; height: 6px;
+  background: #1a1a3a; border-radius: 3px; margin-top: 4px; overflow: hidden;
+}
+.zone-bar-fill { height: 100%; border-radius: 3px; transition: width 0.4s; }
+
+/* ── Connection settings ── */
+.settings-card {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px; margin-bottom: 12px;
+}
+.settings-card h3 { font-size: 11px; color: var(--blue); margin-bottom: 12px; }
+.form-row { margin-bottom: 10px; }
+.form-row label { font-size: 10px; color: #444470; display: block; margin-bottom: 4px; }
+.form-row input {
+  width: 100%; padding: 8px 10px;
+  background: #07071a; border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text);
+  font-family: 'Courier New', monospace; font-size: 13px;
+  outline: none;
+}
+.form-row input:focus { border-color: var(--blue); }
+.btn-row { display: flex; gap: 8px; margin-top: 12px; }
+.btn {
+  flex: 1; padding: 10px; border-radius: 6px;
+  border: none; cursor: pointer;
+  font-family: 'Courier New', monospace; font-size: 11px;
+  font-weight: bold; letter-spacing: 1px;
+  transition: opacity 0.2s;
+}
+.btn:active { opacity: 0.7; }
+.btn-primary { background: var(--green); color: #050510; }
+.btn-secondary { background: #1a1a3a; color: var(--text); border: 1px solid var(--border); }
+.btn-demo { background: var(--purple); color: #050510; }
+.btn-stop { background: var(--red); color: white; }
+
+.conn-status {
+  padding: 10px; border-radius: 6px; font-size: 11px;
+  margin-top: 10px; text-align: center;
+  background: #07071a; border: 1px solid var(--border);
+}
+
+/* ── Info cards ── */
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.info-card {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px; text-align: center;
+}
+.info-card .ic-lbl { font-size: 9px; color: #444470; margin-bottom: 4px; }
+.info-card .ic-val { font-size: 18px; font-weight: bold; }
+.info-card .ic-sub { font-size: 9px; color: #444470; margin-top: 2px; }
+
+/* ── Alert overlay ── */
+.alarm-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(255,82,82,0.15);
+  border: 3px solid var(--red);
+  pointer-events: none; z-index: 200;
+  animation: alarm-pulse 1s infinite;
+}
+@keyframes alarm-pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.alarm-banner {
+  display: none; background: var(--red); color: white;
+  text-align: center; padding: 10px;
+  font-size: 13px; font-weight: bold; letter-spacing: 2px;
+  animation: blink 0.6s infinite;
+}
+
+#last-update { font-size: 9px; color: #333355; text-align: center; padding: 8px; }
+
+/* ── Demo mode badge ── */
+.demo-badge {
+  display: none; background: var(--purple); color: #050510;
+  font-size: 10px; font-weight: bold; padding: 3px 10px;
+  border-radius: 4px; text-align: center; margin-bottom: 8px;
+  letter-spacing: 1px;
+}
+</style>
+</head>
+<body>
+
+<div class="alarm-overlay" id="alarmOverlay"></div>
+<div class="alarm-banner" id="alarmBanner">⚠ WHEEL WEAR LIMIT REACHED — REPLACE ⚠</div>
+
+<header>
+  <h1>🚆 WHEEL PROFILE MONITOR</h1>
+  <span class="status-badge" id="hdrStatus">OFFLINE</span>
+</header>
+
+<nav class="nav-tabs">
+  <button class="tab-btn active" onclick="showTab('dashboard')">📊 DASHBOARD</button>
+  <button class="tab-btn" onclick="showTab('profile')">📈 PROFILE</button>
+  <button class="tab-btn" onclick="showTab('zones')">🔍 ZONES</button>
+  <button class="tab-btn" onclick="showTab('history')">📉 HISTORY</button>
+  <button class="tab-btn" onclick="showTab('settings')">⚙️ SETTINGS</button>
+</nav>
+
+<!-- ═══════════════════════════════════════════════ DASHBOARD PAGE -->
+<div class="page active" id="page-dashboard">
+  <div class="demo-badge" id="demoBadge">🎮 DEMO MODE — Simulating wear cycle</div>
+
+  <div class="section">
+    <div class="section-title">📡 Live Sensor Readings</div>
+    <div class="sensor-row">
+      <div class="sensor-card">
+        <div class="s-label">S1 — Tread Wear</div>
+        <div class="s-val col-blue" id="s1Val">--.-</div>
+        <div class="s-unit">cm</div>
+      </div>
+      <div class="sensor-card">
+        <div class="s-label">S2 — Flange Profile</div>
+        <div class="s-val col-blue" id="s2Val">--.-</div>
+        <div class="s-unit">cm</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">📋 Measurements — STD vs MIN vs SENSOR</div>
+    <table class="meas-table">
+      <thead>
+        <tr>
+          <th style="text-align:left;padding-left:10px">Parameter</th>
+          <th class="col-green">STD (mm)</th>
+          <th class="col-orange">MIN (mm)</th>
+          <th class="col-blue">SENSOR</th>
+          <th>Δ Limit</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="label-col">sH Height</td>
+          <td class="col-green">92.00</td>
+          <td class="col-orange">30.17</td>
+          <td class="col-blue" id="newSH">--.-</td>
+          <td id="diffSH">—</td>
+        </tr>
+        <tr>
+          <td class="label-col">sD Thickness</td>
+          <td class="col-green">84.00</td>
+          <td class="col-orange">29.88</td>
+          <td class="col-blue" id="newSD">--.-</td>
+          <td id="diffSD">—</td>
+        </tr>
+        <tr>
+          <td class="label-col">qR Gradient</td>
+          <td class="col-green">12.00</td>
+          <td class="col-orange">8.81</td>
+          <td class="col-blue" id="newQR">--.-</td>
+          <td id="diffQR">—</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section">
+    <div class="section-title">⚠ Wear Percentage</div>
+    <div class="wear-bar-wrap">
+      <div class="wear-bar-label">
+        <span>S1 Tread wear</span>
+        <span id="s1PctLbl">0%</span>
+      </div>
+      <div class="wear-bar-track">
+        <div class="wear-bar-fill" id="s1Bar" style="width:0%;background:var(--green)"></div>
+      </div>
+    </div>
+    <div class="wear-bar-wrap">
+      <div class="wear-bar-label">
+        <span>S2 Flange Zone A</span>
+        <span id="s2PctLbl">0%</span>
+      </div>
+      <div class="wear-bar-track">
+        <div class="wear-bar-fill" id="s2Bar" style="width:0%;background:var(--purple)"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">📊 Quick Stats</div>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="ic-lbl">Wear Fraction</div>
+        <div class="ic-val col-blue" id="wearFrac">0.000</div>
+        <div class="ic-sub">0 = new · 1 = limit</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">Flange Status</div>
+        <div class="ic-val col-green" id="wearStatus">OK</div>
+        <div class="ic-sub">system status</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">sD Wear</div>
+        <div class="ic-val col-orange" id="sdWear">0.00</div>
+        <div class="ic-sub">mm from standard</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">Tread Drop</div>
+        <div class="ic-val col-blue" id="treadDrop">0.00</div>
+        <div class="ic-sub">mm total wear</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="lastUpdate">Last update: —</div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ PROFILE PAGE -->
+<div class="page" id="page-profile">
+  <div class="section">
+    <div class="section-title">📈 Wheel Cross-Section Profile</div>
+    <div class="chart-wrap">
+      <canvas id="profileChart" height="220"></canvas>
+    </div>
+  </div>
+  <div class="section" style="direction:ltr">
+    <div class="section-title" style="direction:rtl">📝 Profile Legend</div>
+    <div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:11px;line-height:2">
+      <span style="color:var(--green)">■</span> Standard profile (NEW wheel — reference)<br>
+      <span style="color:var(--orange)">■</span> Minimum profile (WEAR LIMIT — alarm)<br>
+      <span style="color:var(--blue)">■</span> Measured profile (LIVE sensor reading)<br>
+      <span style="color:#555580;font-size:10px">Live profile must stay between GREEN and ORANGE lines</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ ZONES PAGE -->
+<div class="page" id="page-zones">
+  <div class="section">
+    <div class="section-title">🔍 S2 Flange Zone Analysis</div>
+    <div class="zone-row">
+      <div class="zone-card">
+        <div class="zone-lbl">Zone A (100%)</div>
+        <div class="zone-val col-purple" id="zaVal">0%</div>
+        <div class="zone-bar-track">
+          <div class="zone-bar-fill" id="zaBar" style="width:0%;background:var(--purple)"></div>
+        </div>
+      </div>
+      <div class="zone-card">
+        <div class="zone-lbl">Zone B (65%)</div>
+        <div class="zone-val col-blue" id="zbVal">0%</div>
+        <div class="zone-bar-track">
+          <div class="zone-bar-fill" id="zbBar" style="width:0%;background:var(--blue)"></div>
+        </div>
+      </div>
+      <div class="zone-card">
+        <div class="zone-lbl">Zone C (45%)</div>
+        <div class="zone-val col-green" id="zcVal">0%</div>
+        <div class="zone-bar-track">
+          <div class="zone-bar-fill" id="zcBar" style="width:0%;background:var(--green)"></div>
+        </div>
+      </div>
+    </div>
+    <div style="background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:10px;color:#444470;line-height:1.8;direction:ltr">
+      Zone A = full sensitivity (outermost flange)<br>
+      Zone B = mid sensitivity (flange shoulder)<br>
+      Zone C = inner sensitivity (flange root)<br>
+      <span style="color:var(--yellow)">⚠ 85%+ = CAUTION</span> &nbsp; <span style="color:var(--red)">🔴 95%+ = ALARM</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">📊 Flange Dimensions</div>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="ic-lbl">sH Height (mm)</div>
+        <div class="ic-val col-green" id="sHVal">92.00</div>
+        <div class="ic-sub">constant — never wears</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">sD Thickness (mm)</div>
+        <div class="ic-val col-blue" id="sDVal">84.00</div>
+        <div class="ic-sub">min: 29.88</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">qR Gradient (mm)</div>
+        <div class="ic-val col-blue" id="qRVal">12.00</div>
+        <div class="ic-sub">min: 8.81</div>
+      </div>
+      <div class="info-card">
+        <div class="ic-lbl">Wear Fraction</div>
+        <div class="ic-val col-orange" id="wearFrac2">0.000</div>
+        <div class="ic-sub">0=new · 1=limit</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ HISTORY PAGE -->
+<div class="page" id="page-history">
+  <div class="section">
+    <div class="section-title">📉 S1 Tread Reading History (last 200)</div>
+    <div class="chart-wrap">
+      <canvas id="histChart" height="180"></canvas>
+    </div>
+  </div>
+  <div class="section">
+    <div class="section-title">📉 S2 Flange Reading History (last 200)</div>
+    <div class="chart-wrap">
+      <canvas id="hist2Chart" height="150"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ SETTINGS PAGE -->
+<div class="page" id="page-settings">
+  <div class="settings-card">
+    <h3>🌐 WiFi Connection (ESP32)</h3>
+    <div class="form-row">
+      <label>ESP32 IP Address</label>
+      <input type="text" id="espIp" value="192.168.1.100" placeholder="e.g. 192.168.1.100">
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="startWifi()">🔌 CONNECT</button>
+      <button class="btn btn-stop" onclick="stopPolling()">⏹ STOP</button>
+    </div>
+    <div class="conn-status" id="connStatus">● Not connected</div>
+  </div>
+
+  <div class="settings-card">
+    <h3>🎮 Demo Mode (Offline)</h3>
+    <p style="font-size:10px;color:#444470;margin-bottom:12px;line-height:1.6">
+      Simulate a full wheel wear cycle — 4 phases from NEW wheel to REPLACE limit. No ESP32 needed.
+    </p>
+    <div class="btn-row">
+      <button class="btn btn-demo" onclick="startDemo()">▶ START DEMO</button>
+      <button class="btn btn-stop" onclick="stopPolling()">⏹ STOP</button>
+    </div>
+  </div>
+
+  <div class="settings-card">
+    <h3>📲 Install as App</h3>
+    <div style="font-size:10px;color:#444470;line-height:1.8">
+      <b style="color:var(--green)">Android (Chrome):</b><br>
+      Menu (⋮) → "Add to Home screen"<br><br>
+      <b style="color:var(--blue)">iPhone (Safari):</b><br>
+      Share button (□↑) → "Add to Home Screen"<br><br>
+      <span style="color:#333355">The app will appear on your home screen like any native app and works offline in demo mode.</span>
+    </div>
+  </div>
+
+  <div class="settings-card">
+    <h3>📋 Reference Values</h3>
+    <div style="font-size:11px;line-height:2;direction:ltr">
+      <span style="color:var(--green)">STD Height (sH):</span> 92.00 mm<br>
+      <span style="color:var(--green)">STD Thickness (sD):</span> 84.00 mm<br>
+      <span style="color:var(--green)">STD Gradient (qR):</span> 12.00 mm<br>
+      <span style="color:var(--orange)">MIN Height (sH):</span> 30.17 mm<br>
+      <span style="color:var(--orange)">MIN Thickness (sD):</span> 29.88 mm<br>
+      <span style="color:var(--orange)">MIN Gradient (qR):</span> 8.81 mm
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+//  CONSTANTS (mirrors Python script values)
+// ══════════════════════════════════════════════════════════════════
+const STD_sH = 92.0, STD_sD = 84.0, STD_qR = 12.0;
+const MIN_sH = 30.17, MIN_sD = 29.88, MIN_qR = 8.81;
+const S2_BASELINE = 1.0, S2_MAX_CM = 2.5;
+const S2_MAX_WEAR = S2_MAX_CM - S2_BASELINE;
+const SENSOR_BASELINE = 3.0, MAX_WEAR_CM = 4.0;
+const HISTORY_LEN = 200;
+
+// ══════════════════════════════════════════════════════════════════
+//  PROFILE SHAPE (same control points as Python)
+// ══════════════════════════════════════════════════════════════════
+const X_SHAPE = [0,2,4,5,7,9,11,13,17,21,24,26,28,31,36,44,55,67,79,89,95,99,101];
+const Y_STD   = [0,0.2,20,38,46,48.5,49,49,48,44,36,26,17,8,5,4,3.8,3.6,3.3,2.8,1.2,-0.5,-2.8];
+
+function lerp(x, xs, ys) {
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[xs.length-1]) return ys[ys.length-1];
+  let i = 0;
+  while (i < xs.length-1 && xs[i+1] < x) i++;
+  const t = (x - xs[i]) / (xs[i+1] - xs[i]);
+  return ys[i] + t * (ys[i+1] - ys[i]);
+}
+
+const N = 200;
+const X_DENSE = Array.from({length:N}, (_,i) => i * (101/N));
+const STD_DENSE = X_DENSE.map(x => lerp(x, X_SHAPE, Y_STD));
+
+function s2WearFraction(s2cm) {
+  return Math.min(1, Math.max(0, s2cm - S2_BASELINE) / S2_MAX_WEAR);
+}
+
+function makeWornDense(distCm, s2cm) {
+  s2cm = s2cm || S2_BASELINE;
+  const treadDropMm = Math.max(0, (distCm - SENSOR_BASELINE) * 10);
+  const t_width = s2WearFraction(s2cm);
+  if (treadDropMm < 0.01 && t_width < 0.001) return [...STD_DENSE];
+
+  const flangeLeft = 9.0, flangeRightStd = 17.0, flangeRight = 44.0;
+  const flangeTopWidth = flangeRightStd - flangeLeft;
+  const rightShift = t_width * flangeTopWidth * 0.80;
+  const BLEND_ZONE = 8.0 * 2.5;
+
+  return X_DENSE.map((x, i) => {
+    const std_y = STD_DENSE[i];
+    let fl_worn;
+    if (x <= flangeLeft) {
+      fl_worn = std_y;
+    } else {
+      const spanFromLeft = x - flangeLeft;
+      const scale = spanFromLeft / Math.max(flangeTopWidth, 0.1);
+      const xSrc = Math.max(0, Math.min(101, x + rightShift * Math.min(scale, 1.5)));
+      fl_worn = lerp(xSrc, X_DENSE, STD_DENSE);
+    }
+    const tr_worn = treadDropMm >= 0.01 ? std_y - treadDropMm : std_y;
+    if (x < flangeRight - BLEND_ZONE) return fl_worn;
+    if (x >= flangeRight) return tr_worn;
+    let blend_t = (x - (flangeRight - BLEND_ZONE)) / BLEND_ZONE;
+    blend_t = blend_t * blend_t * (3 - 2 * blend_t);
+    return fl_worn * (1 - blend_t) + tr_worn * blend_t;
+  });
+}
+
+const MIN_DENSE_S1 = SENSOR_BASELINE + MAX_WEAR_CM * 0.55;
+const MIN_DENSE_S2 = S2_BASELINE + S2_MAX_WEAR * 0.55;
+const MIN_DENSE = makeWornDense(MIN_DENSE_S1, MIN_DENSE_S2);
+
+function flangeMeasurements(s2cm) {
+  const wf = s2WearFraction(s2cm);
+  const sH = STD_sH;
+  const sD = STD_sD - wf * (STD_sD - MIN_sD);
+  const qR = STD_qR - wf * (STD_qR - MIN_qR);
+  return {sH, sD, qR, wf};
+}
+
+function decompose_s2(s2cm) {
+  const raw = Math.max(0, s2cm - S2_BASELINE);
+  const za = Math.min(100, raw * 1.00 / S2_MAX_WEAR * 100);
+  const zb = Math.min(100, raw * 0.65 / S2_MAX_WEAR * 100);
+  const zc = Math.min(100, raw * 0.45 / S2_MAX_WEAR * 100);
+  return {za, zb, zc};
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  APP STATE
+// ══════════════════════════════════════════════════════════════════
+let state = {
+  s1: SENSOR_BASELINE, s2: S2_BASELINE,
+  sH: STD_sH, sD: STD_sD, qR: STD_qR,
+  wf: 0, wearPct: 0, status: 'OFFLINE',
+  za: 0, zb: 0, zc: 0,
+  histS1: Array(HISTORY_LEN).fill(SENSOR_BASELINE),
+  histS2: Array(HISTORY_LEN).fill(S2_BASELINE),
+  profileWorn: [...STD_DENSE],
+  atLimit: false
+};
+
+let pollingTimer = null;
+let demoStep = 0;
+let mode = 'offline'; // 'offline' | 'demo' | 'wifi'
+
+// ══════════════════════════════════════════════════════════════════
+//  DEMO SIMULATION
+// ══════════════════════════════════════════════════════════════════
+const DEMO_TOTAL = 400;
+function demoNext() {
+  const pos = demoStep % DEMO_TOTAL;
+  let s1, s2;
+  const noise = () => (Math.random() - 0.5) * 0.04;
+
+  if (pos < 160) {
+    const t = pos / 160;
+    const wear = MAX_WEAR_CM * 0.50 * (1 - Math.cos(t * Math.PI));
+    s1 = SENSOR_BASELINE + wear + noise();
+    s2 = S2_BASELINE + noise() * 0.3;
+  } else if (pos < 280) {
+    const t = (pos - 160) / 120;
+    s1 = SENSOR_BASELINE + MAX_WEAR_CM * (0.50 + 0.35 * t) + noise();
+    s2 = S2_BASELINE + S2_MAX_WEAR * 0.70 * t + noise() * 0.1;
+  } else if (pos < 360) {
+    const t = (pos - 280) / 80;
+    s1 = SENSOR_BASELINE + MAX_WEAR_CM * (0.85 + 0.15 * t) + noise();
+    s2 = S2_BASELINE + S2_MAX_WEAR * (0.70 + 0.30 * t) + noise() * 0.05;
+  } else {
+    const t = (pos - 360) / 40;
+    s1 = SENSOR_BASELINE + MAX_WEAR_CM * (1 - t) + noise();
+    s2 = S2_BASELINE + S2_MAX_WEAR * (1 - t) * 0.05 + noise() * 0.02;
+  }
+
+  demoStep++;
+  return {s1: Math.max(SENSOR_BASELINE, s1), s2: Math.max(S2_BASELINE, s2)};
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  PROCESS READING
+// ══════════════════════════════════════════════════════════════════
+function processReading(s1, s2) {
+  const m = flangeMeasurements(s2);
+  const wearCm = Math.max(0, s1 - SENSOR_BASELINE);
+  const wearPct = Math.min(100, wearCm / MAX_WEAR_CM * 100 / 0.55);
+  const atLimit = m.wf >= 0.55 || wearPct >= 100;
+  const status = atLimit ? '!! REPLACE' : wearPct >= 38 ? 'CAUTION' : 'OK';
+  const z = decompose_s2(s2);
+
+  state.s1 = s1; state.s2 = s2;
+  state.sH = m.sH; state.sD = m.sD; state.qR = m.qR;
+  state.wf = m.wf; state.wearPct = wearPct;
+  state.atLimit = atLimit; state.status = status;
+  state.za = z.za; state.zb = z.zb; state.zc = z.zc;
+  state.profileWorn = makeWornDense(s1, s2);
+  state.histS1.push(s1); if (state.histS1.length > HISTORY_LEN) state.histS1.shift();
+  state.histS2.push(s2); if (state.histS2.length > HISTORY_LEN) state.histS2.shift();
+
+  updateUI();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  UI UPDATE
+// ══════════════════════════════════════════════════════════════════
+function fmt(v) { return isNaN(v) ? '--.-' : v.toFixed(2); }
+function wearColor(pct) {
+  if (pct >= 75) return 'var(--red)';
+  if (pct >= 40) return 'var(--yellow)';
+  return 'var(--green)';
+}
+function diffBadge(val, minVal) {
+  const d = val - minVal;
+  const cls = d >= 0 ? 'diff-pos' : 'diff-neg';
+  return `<span class="${cls}">${d >= 0 ? '+' : ''}${d.toFixed(2)}</span>`;
+}
+
+function updateUI() {
+  const s = state;
+
+  // Header
+  const hdr = document.getElementById('hdrStatus');
+  hdr.textContent = s.status;
+  hdr.className = 'status-badge' +
+    (s.status.includes('REPLACE') ? ' crit' : s.status === 'CAUTION' ? ' warn' : '');
+
+  // Alarm
+  const alarmEl = document.getElementById('alarmOverlay');
+  const bannerEl = document.getElementById('alarmBanner');
+  alarmEl.style.display = s.atLimit ? 'block' : 'none';
+  bannerEl.style.display = s.atLimit ? 'block' : 'none';
+
+  // Sensors
+  document.getElementById('s1Val').textContent = fmt(s.s1);
+  document.getElementById('s2Val').textContent = fmt(s.s2);
+
+  // Measurements
+  const atLim = s.atLimit;
+  const measCls = atLim ? 'col-warn' : s.wf >= 0.40 ? 'col-orange' : 'col-blue';
+  ['newSH','newSD','newQR'].forEach(id => {
+    document.getElementById(id).className = measCls;
+  });
+  document.getElementById('newSH').textContent = fmt(s.sH);
+  document.getElementById('newSD').textContent = fmt(s.sD);
+  document.getElementById('newQR').textContent = fmt(s.qR);
+  document.getElementById('diffSH').innerHTML = diffBadge(s.sH, MIN_sH);
+  document.getElementById('diffSD').innerHTML = diffBadge(s.sD, MIN_sD);
+  document.getElementById('diffQR').innerHTML = diffBadge(s.qR, MIN_qR);
+
+  // Wear bars
+  const s1p = Math.min(100, s.wearPct);
+  document.getElementById('s1Bar').style.width = s1p + '%';
+  document.getElementById('s1Bar').style.background = wearColor(s1p);
+  document.getElementById('s1PctLbl').textContent = s1p.toFixed(0) + '%';
+  const s2p = Math.min(100, s.za);
+  document.getElementById('s2Bar').style.width = s2p + '%';
+  document.getElementById('s2Bar').style.background = wearColor(s2p);
+  document.getElementById('s2PctLbl').textContent = s2p.toFixed(0) + '%';
+
+  // Quick stats
+  document.getElementById('wearFrac').textContent = s.wf.toFixed(3);
+  const sc = document.getElementById('wearStatus');
+  sc.textContent = s.status;
+  sc.className = 'ic-val ' + (s.atLimit ? 'col-warn' : s.status === 'CAUTION' ? 'col-orange' : 'col-green');
+  document.getElementById('sdWear').textContent = (STD_sD - s.sD).toFixed(2);
+  document.getElementById('treadDrop').textContent = (Math.max(0, s.s1 - SENSOR_BASELINE) * 10).toFixed(2);
+
+  // Zones page
+  const zc = (pct) => pct >= 95 ? 'var(--red)' : pct >= 85 ? 'var(--yellow)' : '';
+  ['za','zb','zc'].forEach((z, i) => {
+    const pct = [s.za, s.zb, s.zc][i];
+    const colors = ['var(--purple)','var(--blue)','var(--green)'];
+    const clr = pct >= 95 ? 'var(--red)' : pct >= 85 ? 'var(--yellow)' : colors[i];
+    document.getElementById(z+'Val').textContent = pct.toFixed(0) + '%';
+    document.getElementById(z+'Val').style.color = clr;
+    document.getElementById(z+'Bar').style.width = pct + '%';
+    document.getElementById(z+'Bar').style.background = clr;
+  });
+  document.getElementById('sHVal').textContent = fmt(s.sH);
+  document.getElementById('sDVal').textContent = fmt(s.sD);
+  document.getElementById('qRVal').textContent = fmt(s.qR);
+  document.getElementById('wearFrac2').textContent = s.wf.toFixed(3);
+
+  // Charts
+  const step = Math.max(1, Math.floor(N / 80));
+  const xs = X_DENSE.filter((_,i) => i % step === 0);
+  const ys = STD_DENSE.filter((_,i) => i % step === 0);
+  const ym = MIN_DENSE.filter((_,i) => i % step === 0);
+  const yw = s.profileWorn.filter((_,i) => i % step === 0);
+  profileChart.data.datasets[0].data = xs.map((x,i) => ({x, y: ys[i]}));
+  profileChart.data.datasets[1].data = xs.map((x,i) => ({x, y: ym[i]}));
+  profileChart.data.datasets[2].data = xs.map((x,i) => ({x, y: yw[i]}));
+  profileChart.update('none');
+
+  histChart.data.labels = s.histS1.map((_,i) => i);
+  histChart.data.datasets[0].data = s.histS1;
+  histChart.update('none');
+
+  hist2Chart.data.labels = s.histS2.map((_,i) => i);
+  hist2Chart.data.datasets[0].data = s.histS2;
+  hist2Chart.update('none');
+
+  document.getElementById('lastUpdate').textContent =
+    'Last update: ' + new Date().toLocaleTimeString();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  CHARTS INIT
+// ══════════════════════════════════════════════════════════════════
+const chartDefaults = {
+  animation: {duration:150}, responsive: true,
+  plugins: { legend: { labels: { color:'#b0b0d0', font:{size:10}, boxWidth:16 } } },
+  scales: {
+    x: { type:'linear', ticks:{color:'#b0b0d0',maxTicksLimit:6,font:{size:8}}, grid:{color:'#161636'} },
+    y: { ticks:{color:'#b0b0d0',font:{size:8}}, grid:{color:'#161636'} }
+  }
+};
+
+const profileChart = new Chart(document.getElementById('profileChart').getContext('2d'), {
+  type: 'line',
+  data: { datasets: [
+    { label:'Standard (new)', data:[], borderColor:'#00e676', borderWidth:2, borderDash:[6,3], pointRadius:0, fill:false, tension:0.3 },
+    { label:'Wear Limit (min)', data:[], borderColor:'#ffab40', borderWidth:2, borderDash:[3,2], pointRadius:0, fill:false, tension:0.3 },
+    { label:'Measured (live)', data:[], borderColor:'#29b6f6', borderWidth:2.5, pointRadius:0, fill:false, tension:0.3 }
+  ]},
+  options: {...chartDefaults, scales: {
+    x: { type:'linear', title:{display:true,text:'Width (mm)',color:'#b0b0d0',font:{size:9}},
+         ticks:{color:'#b0b0d0',maxTicksLimit:6,font:{size:8}}, grid:{color:'#161636'} },
+    y: { title:{display:true,text:'Height (mm)',color:'#b0b0d0',font:{size:9}},
+         ticks:{color:'#b0b0d0',font:{size:8}}, grid:{color:'#161636'} }
+  }}
+});
+
+const histChart = new Chart(document.getElementById('histChart').getContext('2d'), {
+  type: 'line',
+  data: { labels:[], datasets: [
+    { label:'S1 (cm)', data:[], borderColor:'#29b6f6', borderWidth:1.5, pointRadius:0,
+      fill:{target:'origin', above:'rgba(41,182,246,0.08)'}, tension:0.3 }
+  ]},
+  options: {...chartDefaults, plugins:{legend:{display:false}}, scales:{
+    x:{display:false}, y:{ticks:{color:'#b0b0d0',font:{size:8}}, grid:{color:'#161636'}}
+  }}
+});
+
+const hist2Chart = new Chart(document.getElementById('hist2Chart').getContext('2d'), {
+  type: 'line',
+  data: { labels:[], datasets: [
+    { label:'S2 (cm)', data:[], borderColor:'#ce93d8', borderWidth:1.5, pointRadius:0,
+      fill:{target:'origin', above:'rgba(206,147,216,0.08)'}, tension:0.3 }
+  ]},
+  options: {...chartDefaults, plugins:{legend:{display:false}}, scales:{
+    x:{display:false}, y:{ticks:{color:'#b0b0d0',font:{size:8}}, grid:{color:'#161636'}}
+  }}
+});
+
+// ══════════════════════════════════════════════════════════════════
+//  CONTROL
+// ══════════════════════════════════════════════════════════════════
+function stopPolling() {
+  if (pollingTimer) { clearInterval(pollingTimer); pollingTimer = null; }
+  mode = 'offline';
+  document.getElementById('demoBadge').style.display = 'none';
+  document.getElementById('connStatus').textContent = '● Stopped';
+  document.getElementById('hdrStatus').textContent = 'OFFLINE';
+  document.getElementById('hdrStatus').className = 'status-badge';
+}
+
+function startDemo() {
+  stopPolling();
+  demoStep = 0;
+  mode = 'demo';
+  document.getElementById('demoBadge').style.display = 'block';
+  document.getElementById('connStatus').textContent = '🎮 Demo mode running...';
+  showTab('dashboard');
+  pollingTimer = setInterval(() => {
+    const {s1, s2} = demoNext();
+    processReading(s1, s2);
+  }, 150);
+}
+
+async function startWifi() {
+  stopPolling();
+  const ip = document.getElementById('espIp').value.trim();
+  if (!ip) { alert('Enter ESP32 IP address'); return; }
+  mode = 'wifi';
+  document.getElementById('connStatus').textContent = `🔄 Connecting to ${ip}...`;
+  showTab('dashboard');
+
+  pollingTimer = setInterval(async () => {
+    try {
+      const r = await fetch(`http://${ip}/data`, {signal: AbortSignal.timeout(1500)});
+      if (r.ok) {
+        const j = await r.json();
+        const s1 = parseFloat(j.s1 || SENSOR_BASELINE);
+        const s2 = parseFloat(j.s2 || S2_BASELINE);
+        processReading(s1, s2);
+        document.getElementById('connStatus').textContent = `✅ Connected: ${ip}`;
+      }
+    } catch(e) {
+      document.getElementById('connStatus').textContent = `❌ Error: ${e.message}`;
+      document.getElementById('hdrStatus').textContent = 'NO SIGNAL';
+      document.getElementById('hdrStatus').className = 'status-badge warn';
+    }
+  }, 300);
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  TAB NAVIGATION
+// ══════════════════════════════════════════════════════════════════
+function showTab(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  const tabs = {'dashboard':0,'profile':1,'zones':2,'history':3,'settings':4};
+  document.querySelectorAll('.tab-btn')[tabs[name]].classList.add('active');
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  SERVICE WORKER (PWA offline support)
+// ══════════════════════════════════════════════════════════════════
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Init: show initial profile
+updateUI();
+</script>
+</body>
+</html>
